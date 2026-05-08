@@ -232,6 +232,24 @@ describe('board-state', () => {
       moveTask(task.id, 'non-existent-column', 0);
       expect(task.columnId).toBe('col-backlog'); // unchanged
     });
+
+    it('resets retryCount on manual move by default', () => {
+      const task = addTask({ title: 'Test', prompt: 'p' })!;
+      updateTask(task.id, { retryCount: 2 });
+      moveTask(task.id, 'col-running', 0);
+      const board = getBoard()!;
+      const moved = board.tasks.find(t => t.id === task.id);
+      expect(moved!.retryCount).toBe(0);
+    });
+
+    it('preserves retryCount when resetRetryCount is false', () => {
+      const task = addTask({ title: 'Test', prompt: 'p' })!;
+      updateTask(task.id, { retryCount: 2 });
+      moveTask(task.id, 'col-running', 0, undefined, false);
+      const board = getBoard()!;
+      const moved = board.tasks.find(t => t.id === task.id);
+      expect(moved!.retryCount).toBe(2);
+    });
   });
 
   describe('column operations', () => {

@@ -1,5 +1,5 @@
 import { appState } from './state.js';
-import type { BoardTask, BoardColumn, BoardData, ColumnBehavior, TagDefinition } from '../shared/types.js';
+import type { BoardTask, BoardColumn, BoardData, ColumnBehavior, TagDefinition, ProviderId } from '../shared/types.js';
 
 export function getBoard(): BoardData | undefined {
   return appState.activeProject?.board;
@@ -9,6 +9,28 @@ export function getColumnByBehavior(behavior: ColumnBehavior): BoardColumn | und
   const board = getBoard();
   if (!board) return undefined;
   return board.columns.find(c => c.behavior === behavior);
+}
+
+/**
+ * Route a task to the correct column on import.
+ * Priority: 1) match providerId → column.agentProviderId, 2) match targetColumn → column.title, 3) fallback to inbox.
+ */
+export function resolveTargetColumn(task: { providerId?: ProviderId; targetColumn?: string }): string | undefined {
+  const board = getBoard();
+  if (!board) return undefined;
+
+  if (task.providerId) {
+    const col = board.columns.find(c => c.agentProviderId === task.providerId);
+    if (col) return col.id;
+  }
+
+  if (task.targetColumn) {
+    const needle = task.targetColumn.toLowerCase();
+    const col = board.columns.find(c => c.title.toLowerCase() === needle);
+    if (col) return col.id;
+  }
+
+  return undefined;
 }
 
 export function getTasksForColumn(columnId: string): BoardTask[] {
@@ -55,6 +77,9 @@ export function addTask(partial: Partial<BoardTask>): BoardTask | undefined {
     ...(partial.tags && partial.tags.length > 0 ? { tags: partial.tags } : {}),
     ...(partial.providerId ? { providerId: partial.providerId } : {}),
     ...(partial.planMode !== undefined ? { planMode: partial.planMode } : {}),
+    ...(partial.complexity ? { complexity: partial.complexity } : {}),
+    ...(partial.implementationLane ? { implementationLane: partial.implementationLane } : {}),
+    ...(partial.workflowHistory ? { workflowHistory: partial.workflowHistory } : {}),
   };
 
   board.tasks.push(task);
@@ -92,7 +117,13 @@ export function deleteTask(taskId: string): void {
   appState.notifyBoardChanged();
 }
 
-export function moveTask(taskId: string, toColumnId: string, toOrder: number): void {
+export function moveTask(
+  taskId: string,
+  toColumnId: string,
+  toOrder: number,
+  _fromColumnId?: string, // unused but reserved for future use
+  resetRetryCount: boolean = true,
+): void {
   const board = getBoard();
   if (!board) return;
   const task = board.tasks.find(t => t.id === taskId);
@@ -118,6 +149,9 @@ export function moveTask(taskId: string, toColumnId: string, toOrder: number): v
 
   task.columnId = toColumnId;
   task.order = toOrder;
+  if (resetRetryCount && (task.retryCount ?? 0) > 0) {
+    task.retryCount = 0;
+  }
   task.updatedAt = Date.now();
 
   appState.notifyBoardChanged();
@@ -199,6 +233,119 @@ export function reorderColumns(columnIds: string[]): void {
     if (col) col.order = i;
   }
   appState.notifyBoardChanged();
+}
+
+export function updateColumn(columnId: string, updates: Partial<Omit<BoardColumn, 'id'>>): void {
+  const board = getBoard();
+  if (!board) return;
+  const column = board.columns.find(c => c.id === columnId);
+  if (!column) return;
+  Object.assign(column, updates);
+  appState.notifyBoardChanged();
+}
+
+/** One-click scaffold: turn the default Backlog/Ready/Running/Done board into a full
+ *  agent pipeline: Inbox → Coder → Lead Coder → Reviewer → QA → Done.
+ *  Returns true if scaffolding occurred, false if pipeline already exists. */
+export function scaffoldPipelineBoard(): boolean {
+  const board = getBoard();
+  if (!board) return false;
+  if (board.columns.some(c => c.agentProviderId)) return false;
+
+  // Find Inbox and Done columns; create them if missing
+  let inboxCol = board.columns.find(c => c.behavior === 'inbox');
+  if (!inboxCol) {
+    inboxCol = {
+      id: crypto.randomUUID(),
+      title: 'Inbox',
+      order: 0,
+      behavior: 'inbox',
+    };
+    board.columns.push(inboxCol);
+  }
+  let doneCol = board.columns.find(c => c.behavior === 'terminal');
+  if (!doneCol) {
+    doneCol = {
+      id: crypto.randomUUID(),
+      title: 'Done',
+      order: 999,
+      behavior: 'terminal',
+    };
+    board.columns.push(doneCol);
+  }
+
+  // Move any tasks from "Ready" / "Running" columns into Inbox
+  const discardCols = board.columns.filter(
+    c => c.behavior === 'none' || (c.behavior === 'active' && c.title !== 'Running')
+  );
+  for (const discard of discardCols) {
+    const orphaned = board.tasks.filter(t => t.columnId === discard.id);
+    const maxInboxOrder = board.tasks
+      .filter(t => t.columnId === inboxCol.id)
+      .reduce((max, t) => Math.max(max, t.order), -1);
+    orphaned.forEach((t, i) => {
+      t.columnId = inboxCol.id;
+      t.order = maxInboxOrder + 1 + i;
+    });
+  }
+
+  // Remove discarded columns (except Inbox / Done)
+  board.columns = board.columns.filter(
+    c => c.id === inboxCol.id || c.id === doneCol.id
+  );
+
+  // Sort remaining by order so we can insert cleanly
+  board.columns.sort((a, b) => a.order - b.order);
+  let nextOrder = 1;
+
+  const leadId = crypto.randomUUID();
+  const coderId = crypto.randomUUID();
+  const reviewerId = crypto.randomUUID();
+  const qaId = crypto.randomUUID();
+
+  const pipeline: BoardColumn[] = [
+    {
+      id: leadId,
+      title: 'Lead Coder',
+      order: nextOrder++,
+      behavior: 'active',
+      agentProviderId: 'claude-lead-coder' as ProviderId,
+      nextColumnId: reviewerId,
+    },
+    {
+      id: coderId,
+      title: 'Coder',
+      order: nextOrder++,
+      behavior: 'active', // keeps manual "Run" clicks working
+      agentProviderId: 'claude-coder' as ProviderId,
+      nextColumnId: reviewerId,
+    },
+    {
+      id: reviewerId,
+      title: 'Reviewer',
+      order: nextOrder++,
+      behavior: 'none',
+      agentProviderId: 'claude-reviewer' as ProviderId,
+      nextColumnId: qaId,
+    },
+    {
+      id: qaId,
+      title: 'QA',
+      order: nextOrder++,
+      behavior: 'none',
+      agentProviderId: 'claude-qa' as ProviderId,
+      nextColumnId: doneCol.id,
+    },
+  ];
+
+  // Insert pipeline columns between Inbox (order 0) and Done (order nextOrder)
+  doneCol.order = nextOrder;
+  board.columns.push(...pipeline);
+  board.columns.sort((a, b) => a.order - b.order);
+  board.columns.forEach((c, i) => (c.order = i));
+
+  appState.notifyBoardChanged();
+  return true;
 }
 
 export const TAG_COLORS = ['blue', 'green', 'amber', 'red', 'purple', 'cyan', 'pink', 'gray'];

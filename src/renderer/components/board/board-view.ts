@@ -1,5 +1,5 @@
 import { appState } from '../../state.js';
-import { getBoard, addTag, removeTag, updateTagColor, getTagCount, TAG_COLORS } from '../../board-state.js';
+import { getBoard, addTask, addTag, removeTag, updateTagColor, getTagCount, TAG_COLORS, resolveTargetColumn, scaffoldPipelineBoard } from '../../board-state.js';
 import { createColumnElement } from './board-column.js';
 import { showTaskModal } from './board-task-modal.js';
 import { initBoardDnd, cleanupBoardDnd, isDragActive, setDragEndCallback } from './board-dnd.js';
@@ -7,7 +7,7 @@ import { showConfirmModal } from '../modal.js';
 import { showContextMenu } from './board-context-menu.js';
 import { showBoardHelpDialog } from './board-help-dialog.js';
 import { instances as kanbanInstances } from '../kanban/instance.js';
-import type { BoardColumn, TagDefinition, BoardData } from '../../../shared/types.js';
+import type { BoardColumn, TagDefinition, BoardData, ProviderId } from '../../../shared/types.js';
 import {
   setSearchQuery, getSearchQuery, toggleTagFilter, isTagFilterActive,
   hasActiveFilters, getFilteredTasks, onFilterChange, getActiveTagFilters,
@@ -37,6 +37,64 @@ export function initBoard(): void {
   onFilterChange(() => {
     if (isKanbanActive()) renderBoard();
   });
+
+  window.vibeyard.backlog.onImported(({ tasks, fileName }) => {
+    const board = getBoard();
+    if (!board) return;
+
+    let imported = 0;
+    for (const raw of tasks) {
+      const item = raw as Record<string, unknown>;
+      const title = typeof item.title === 'string' ? item.title.trim() : '';
+      if (!title) continue;
+
+      const tags = Array.isArray(item.tags)
+        ? (item.tags as unknown[]).filter((t): t is string => typeof t === 'string')
+        : undefined;
+
+      if (tags) {
+        for (const t of tags) addTag(t);
+      }
+
+      const providerId = typeof item.providerId === 'string' ? (item.providerId as ProviderId) : undefined;
+      const targetColumn = typeof item.targetColumn === 'string' ? item.targetColumn : undefined;
+      const resolvedColumnId = resolveTargetColumn({ providerId, targetColumn });
+
+      const complexity =
+        item.complexity === 'routine' || item.complexity === 'complex'
+          ? item.complexity
+          : undefined;
+      const implementationLane =
+        item.implementationLane === 'coder' || item.implementationLane === 'lead-coder'
+          ? item.implementationLane
+          : undefined;
+
+      addTask({
+        title,
+        prompt: typeof item.prompt === 'string' ? item.prompt : '',
+        notes: typeof item.notes === 'string' ? item.notes : undefined,
+        tags: tags && tags.length > 0 ? tags : undefined,
+        providerId,
+        planMode: typeof item.planMode === 'boolean' ? item.planMode : true,
+        columnId: resolvedColumnId,
+        complexity,
+        implementationLane,
+      });
+      imported++;
+    }
+
+    if (imported > 0) {
+      showBacklogToast(`Imported ${imported} task${imported === 1 ? '' : 's'} from ${fileName}`);
+    }
+  });
+}
+
+function showBacklogToast(message: string): void {
+  const toast = document.createElement('div');
+  toast.className = 'backlog-toast';
+  toast.textContent = message;
+  document.body.appendChild(toast);
+  setTimeout(() => toast.remove(), 3500);
 }
 
 export function createBoardView(): HTMLElement {
@@ -68,7 +126,17 @@ export function createBoardView(): HTMLElement {
   addBtn.textContent = '+ Add Task';
   addBtn.addEventListener('click', () => showTaskModal('create'));
 
+  const setupBtn = document.createElement('button');
+  setupBtn.className = 'board-setup-pipeline';
+  setupBtn.textContent = '⚡ Setup Pipeline';
+  setupBtn.id = 'board-setup-pipeline-btn';
+  setupBtn.addEventListener('click', () => {
+    const ok = scaffoldPipelineBoard();
+    showBacklogToast(ok ? 'Pipeline columns created!' : 'Pipeline already configured.');
+  });
+
   header.appendChild(titleGroup);
+  header.appendChild(setupBtn);
   header.appendChild(addBtn);
 
   const tagRow = document.createElement('div');
@@ -106,6 +174,13 @@ export function renderBoard(target?: HTMLElement): void {
     container.appendChild(boardEl);
   }
   boardEl.style.display = '';
+
+  // Show/hide Setup Pipeline button depending on whether pipeline already configured
+  const setupBtn = boardEl.querySelector('#board-setup-pipeline-btn') as HTMLElement | null;
+  if (setupBtn) {
+    const hasPipeline = board.columns.some(c => c.agentProviderId);
+    setupBtn.style.display = hasPipeline ? 'none' : '';
+  }
 
   const columnsContainer = boardEl.querySelector('.board-columns')!;
   columnsContainer.innerHTML = '';

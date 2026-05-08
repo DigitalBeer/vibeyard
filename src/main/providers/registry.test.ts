@@ -15,6 +15,7 @@ const fakeMeta: CliProviderMeta = {
     configReading: false,
     shiftEnterNewline: false,
     pendingPromptTrigger: 'session-start',
+    systemPromptInjection: false,
   },
   defaultContextWindowSize: 128_000,
 };
@@ -82,15 +83,20 @@ describe('registerProvider', () => {
 });
 
 describe('getAllProviders', () => {
-  it('returns all registered providers', () => {
+  it('returns all registered providers including variants', () => {
     registerProvider(makeFakeProvider(fakeMeta));
     const all = getAllProviders();
-    expect(all.length).toBe(4);
+    expect(all.length).toBe(9); // 4 base + 5 variant agents
     const ids = all.map(p => p.meta.id);
     expect(ids).toContain('claude');
     expect(ids).toContain('codex');
     expect(ids).toContain('gemini');
     expect(ids).toContain('copilot');
+    expect(ids).toContain('claude-coder');
+    expect(ids).toContain('claude-lead-coder');
+    expect(ids).toContain('claude-reviewer');
+    expect(ids).toContain('claude-qa');
+    expect(ids).toContain('claude-analyst');
   });
 });
 
@@ -103,12 +109,14 @@ describe('getProviderMeta', () => {
 });
 
 describe('getAllProviderMetas', () => {
-  it('returns meta array for all providers', () => {
+  it('returns meta array for all providers including variants', () => {
     registerProvider(makeFakeProvider(fakeMeta));
     const metas = getAllProviderMetas();
-    expect(metas.length).toBe(4);
+    expect(metas.length).toBe(9);
     expect(metas.map(m => m.id)).toContain('codex');
     expect(metas.map(m => m.id)).toContain('gemini');
     expect(metas.map(m => m.id)).toContain('copilot');
+    expect(metas.map(m => m.id)).toContain('claude-coder');
+    expect(metas.map(m => m.id)).toContain('claude-lead-coder');
   });
 });

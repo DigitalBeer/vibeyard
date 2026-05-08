@@ -5,6 +5,7 @@ import { initSplitLayout } from './components/split-layout.js';
 import { initKeybindings } from './keybindings.js';
 import { handlePtyData, destroyTerminal, updateCostDisplay, updateContextDisplay, applyThemeToAllTerminals } from './components/terminal-pane.js';
 import { setIdle, setHookStatus, notifyInterrupt } from './session-activity.js';
+import { setVerdict } from './board-verdict.js';
 import { parseCost, setCostData, onChange as onCostChange } from './session-cost.js';
 import { parseTitle, clearSession as clearTitleSession } from './session-title.js';
 import { setContextData, onChange as onContextChange } from './session-context.js';
@@ -116,6 +117,12 @@ async function main(): Promise<void> {
     if (!appState.hasSession(sessionId)) return;
     logDebugEvent('hookStatus', sessionId, hookName ? `${hookName}: ${status}` : status);
     setHookStatus(sessionId, status, hookName);
+  });
+
+  window.vibeyard.session.onVerdict((sessionId, data) => {
+    if (!appState.hasSession(sessionId)) return;
+    logDebugEvent('verdict', sessionId, `${data.verdict}: ${data.reason ?? ''}`);
+    setVerdict(sessionId, data);
   });
 
   window.vibeyard.session.onInspectorEvents((sessionId, events) => {

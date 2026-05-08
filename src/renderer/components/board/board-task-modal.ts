@@ -45,6 +45,17 @@ export function showTaskModal(mode: 'create' | 'edit', task?: BoardTask, default
     },
   ];
 
+  if (mode === 'edit' && task?.rejectionReason) {
+    fields.splice(3, 0, {
+      label: 'Rejection reason',
+      id: 'rejectionReason',
+      type: 'textarea',
+      defaultValue: task.rejectionReason,
+      rows: 2,
+      maxLength: 1000,
+    });
+  }
+
   if (mode === 'edit') {
     fields.push({
       label: 'Column',

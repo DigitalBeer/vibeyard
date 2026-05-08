@@ -25,6 +25,10 @@ export interface VibeyardApi {
     onCostData(callback: (sessionId: string, costData: CostData) => void): () => void;
     onToolFailure(callback: (sessionId: string, data: ToolFailureData) => void): () => void;
     onInspectorEvents(callback: (sessionId: string, events: InspectorEvent[]) => void): () => void;
+    onVerdict(callback: (sessionId: string, data: { verdict: 'PASS' | 'FAIL'; reason?: string }) => void): () => void;
+  };
+  board: {
+    getVerdictConfig(): Promise<{ scriptPath: string; statusDir: string; sessionIdVar: string }>;
   };
   fs: {
     isDirectory(path: string): Promise<boolean>;
@@ -121,6 +125,9 @@ export interface VibeyardApi {
   clipboard: {
     write(text: string): Promise<void>;
   };
+  backlog: {
+    onImported(callback: (data: { tasks: unknown[]; fileName: string }) => void): () => void;
+  };
   zoom: {
     set(factor: number): void;
   };
@@ -188,6 +195,13 @@ const api: VibeyardApi = {
     onInspectorEvents: (callback) =>
       onChannel('session:inspectorEvents', (sessionId, events) =>
         callback(sessionId as string, events as InspectorEvent[])),
+    onVerdict: (callback) =>
+      onChannel('session:verdict', (sessionId, data) =>
+        callback(sessionId as string, data as { verdict: 'PASS' | 'FAIL'; reason?: string })),
+  },
+  board: {
+    getVerdictConfig: () =>
+      ipcRenderer.invoke('board:getVerdictConfig'),
   },
   fs: {
     isDirectory: (path) => ipcRenderer.invoke('fs:isDirectory', path),
@@ -283,6 +297,10 @@ const api: VibeyardApi = {
   },
   clipboard: {
     write: (text: string) => ipcRenderer.invoke('clipboard:write', text),
+  },
+  backlog: {
+    onImported: (callback) =>
+      onChannel('backlog:imported', (data) => callback(data as { tasks: unknown[]; fileName: string })),
   },
   zoom: {
     set: (factor: number) => {

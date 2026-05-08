@@ -213,6 +213,29 @@ describe('hook-status', () => {
       expect(fs.unlinkSync).toHaveBeenCalledWith(path.join(STATUS_DIR, 'abc123-xyzabc.toolfailure'));
     });
 
+    it('.verdict parses JSON and sends session:verdict, then cleans up', () => {
+      const win = createMockWin();
+      startWatching(win);
+      registerSession('abc123');
+
+      const verdictData = { verdict: 'FAIL', reason: 'Tests failed' };
+      vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify(verdictData));
+      watchCallback!('change', 'abc123.verdict');
+
+      expect(mockSend).toHaveBeenCalledWith('session:verdict', 'abc123', verdictData);
+      expect(fs.unlinkSync).toHaveBeenCalledWith(path.join(STATUS_DIR, 'abc123.verdict'));
+    });
+
+    it('.verdict is ignored for unregistered sessions', () => {
+      const win = createMockWin();
+      startWatching(win);
+
+      vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify({ verdict: 'PASS' }));
+      watchCallback!('change', 'unknown.verdict');
+
+      expect(mockSend).not.toHaveBeenCalled();
+    });
+
     it('handles read errors gracefully', () => {
       const win = createMockWin();
       startWatching(win);
@@ -318,7 +341,7 @@ describe('hook-status', () => {
   });
 
   describe('cleanupSessionStatus', () => {
-    it('unlinks all 5 file types', () => {
+    it('unlinks all 6 file types', () => {
       cleanupSessionStatus('sess-1');
 
       expect(fs.unlinkSync).toHaveBeenCalledWith(path.join(STATUS_DIR, 'sess-1.status'));
@@ -326,7 +349,8 @@ describe('hook-status', () => {
       expect(fs.unlinkSync).toHaveBeenCalledWith(path.join(STATUS_DIR, 'sess-1.cost'));
       expect(fs.unlinkSync).toHaveBeenCalledWith(path.join(STATUS_DIR, 'sess-1.toolfailure'));
       expect(fs.unlinkSync).toHaveBeenCalledWith(path.join(STATUS_DIR, 'sess-1.events'));
-      expect(fs.unlinkSync).toHaveBeenCalledTimes(5);
+      expect(fs.unlinkSync).toHaveBeenCalledWith(path.join(STATUS_DIR, 'sess-1.verdict'));
+      expect(fs.unlinkSync).toHaveBeenCalledTimes(6);
     });
 
     it('handles errors when files do not exist', () => {

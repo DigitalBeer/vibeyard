@@ -70,3 +70,11 @@ export function getProviderDisplayName(providerId: ProviderId): string {
   if (!cachedProviders) return providerId;
   return cachedProviders.find(provider => provider.id === providerId)?.displayName ?? providerId;
 }
+
+const BASE_PROVIDER_IDS = new Set<ProviderId>(['claude', 'codex', 'copilot', 'gemini']);
+
+/** Map a pipeline-specific provider ID (e.g. claude-coder) to its base provider for icon/asset lookup. */
+export function getProviderIconId(providerId: ProviderId): ProviderId {
+  const base = providerId.split('-')[0] as ProviderId;
+  return BASE_PROVIDER_IDS.has(base) ? base : providerId;
+}

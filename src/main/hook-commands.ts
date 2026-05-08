@@ -71,8 +71,33 @@ if sid and tn:
         json.dump({'tool_name':tn,'tool_input':ti,'error':err},f)
 `);
 
+  // verdict_writer.py — agent calls this to signal PASS/FAIL
+  installEventScript('verdict_writer.py', `import sys,json,os
+sid=os.environ.get(sys.argv[1],'')
+status_dir=sys.argv[2]
+verdict=sys.argv[3]
+reason=sys.argv[4] if len(sys.argv)>4 else ''
+if sid:
+    with open(os.path.join(status_dir,sid+'.verdict'),'w') as f:
+        json.dump({'verdict':verdict,'reason':reason},f)
+`);
+
   scriptsInstalled = true;
 }
+
+/**
+ * Return the absolute path of the verdict_writer.py script.
+ * Must be called after installHookScripts().
+ */
+export function verdictScriptPath(): string {
+  return path.join(SCRIPT_DIR, 'verdict_writer.py');
+}
+
+/**
+ * The environment variable name that holds the Vibeyard session ID for the
+ * current Claude Code session. Passed to verdict_writer.py.
+ */
+export const SESSION_ID_ENV_VAR = 'CLAUDE_IDE_SESSION_ID';
 
 /**
  * Generate a hook command that writes event:status to the .status file.

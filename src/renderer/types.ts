@@ -18,6 +18,10 @@ export interface VibeyardApi {
     /** @deprecated Use onCliSessionId */
     onClaudeSessionId(callback: (sessionId: string, claudeSessionId: string) => void): () => void;
     onCostData(callback: (sessionId: string, costData: CostData) => void): () => void;
+    onVerdict(callback: (sessionId: string, data: { verdict: 'PASS' | 'FAIL'; reason?: string }) => void): () => void;
+  };
+  board: {
+    getVerdictConfig(): Promise<{ scriptPath: string; statusDir: string; sessionIdVar: string }>;
   };
   fs: {
     isDirectory(path: string): Promise<boolean>;
@@ -87,6 +91,9 @@ export interface VibeyardApi {
   };
   clipboard: {
     write(text: string): Promise<void>;
+  };
+  backlog: {
+    onImported(callback: (data: { tasks: unknown[]; fileName: string }) => void): () => void;
   };
   menu: {
     onNewProject(callback: () => void): () => void;

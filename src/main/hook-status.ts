@@ -8,7 +8,7 @@ export const STATUS_DIR = path.join(os.tmpdir(), 'vibeyard');
 export const SCRIPT_DIR = path.join(os.homedir(), '.vibeyard', 'run');
 const STATUSLINE_SCRIPT = path.join(SCRIPT_DIR, isWin ? 'statusline.cmd' : 'statusline.sh');
 
-const KNOWN_EXTENSIONS = ['.status', '.sessionid', '.cost', '.toolfailure', '.events'];
+const KNOWN_EXTENSIONS = ['.status', '.sessionid', '.cost', '.toolfailure', '.events', '.verdict'];
 
 let watcher: fs.FSWatcher | null = null;
 let pollInterval: ReturnType<typeof setInterval> | null = null;
@@ -177,6 +177,21 @@ function handleFileChange(win: BrowserWindow, filename: string): void {
       // File may have been deleted or contain invalid JSON
     }
     // Always attempt cleanup — each failure is a one-shot event
+    try { fs.unlinkSync(filePath); } catch { /* already gone */ }
+  } else if (filename.endsWith('.verdict')) {
+    const sessionId = filename.replace('.verdict', '');
+    const filePath = path.join(STATUS_DIR, filename);
+
+    try {
+      const content = fs.readFileSync(filePath, 'utf-8').trim();
+      const data = JSON.parse(content);
+      if (!win.isDestroyed()) {
+        win.webContents.send('session:verdict', sessionId, data);
+      }
+    } catch {
+      // File may have been deleted or contain invalid JSON
+    }
+    // One-shot: clean up after reading
     try { fs.unlinkSync(filePath); } catch { /* already gone */ }
   } else if (filename.endsWith('.events')) {
     const sessionId = filename.replace('.events', '');

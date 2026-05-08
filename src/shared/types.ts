@@ -5,7 +5,7 @@ export const ZOOM_MAX = 2.0;
 
 // --- Provider ---
 
-export type ProviderId = 'claude' | 'codex' | 'copilot' | 'gemini';
+export type ProviderId = 'claude' | 'codex' | 'copilot' | 'gemini' | `claude-${string}`;
 export type PendingPromptTrigger = 'session-start' | 'first-output' | 'startup-arg';
 
 export interface CliProviderCapabilities {
@@ -182,7 +182,13 @@ export interface BoardColumn {
   behavior: ColumnBehavior;
   color?: string;
   locked?: boolean;
+  agentProviderId?: ProviderId;  // provider to auto-spawn when task enters this column
+  nextColumnId?: string;         // explicit next column on session completion (absent = Done)
+  rejectColumnId?: string;       // column to route task to on FAIL verdict
+  maxRetries?: number;           // max FAIL bounces before sending to Inbox (default 3)
 }
+
+export type TaskComplexity = 'routine' | 'complex';
 
 export interface BoardTask {
   id: string;
@@ -198,6 +204,17 @@ export interface BoardTask {
   tags?: string[];
   createdAt: number;
   updatedAt: number;
+  retryCount?: number;           // number of times this task has been rejected back
+  rejectionReason?: string;      // most recent rejection reason
+  complexity?: TaskComplexity;   // imported complexity for Lead Coder vs Coder routing
+  implementationLane?: 'coder' | 'lead-coder'; // authoritative target implementation lane
+  workflowHistory?: string[];    // trace of column ids visited (for autonomous loop resumption)
+
+  // Handover context: captured when a session completes so the next agent
+  // has active state instead of starting cold.
+  lastBranch?: string;           // git branch at completion
+  lastChangedFiles?: string;     // JSON of {path, status, area}[]
+  lastDiffPreview?: string;      // truncated diff of changed files
 }
 
 export interface TagDefinition {

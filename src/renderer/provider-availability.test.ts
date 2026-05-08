@@ -141,4 +141,40 @@ describe('provider-availability', () => {
       expect(mod.getProviderDisplayName('codex')).toBe('codex');
     });
   });
+
+  describe('getProviderIconId', () => {
+    it('maps claude-* pipeline IDs to claude', async () => {
+      const mod = await loadModule();
+      expect(mod.getProviderIconId('claude-coder')).toBe('claude');
+      expect(mod.getProviderIconId('claude-lead-coder')).toBe('claude');
+      expect(mod.getProviderIconId('claude-reviewer')).toBe('claude');
+      expect(mod.getProviderIconId('claude-qa')).toBe('claude');
+    });
+
+    it('maps codex-* pipeline IDs to codex', async () => {
+      const mod = await loadModule();
+      expect(mod.getProviderIconId('codex-helper' as any)).toBe('codex');
+    });
+
+    it('maps copilot-* pipeline IDs to copilot', async () => {
+      const mod = await loadModule();
+      expect(mod.getProviderIconId('copilot-agent' as any)).toBe('copilot');
+    });
+
+    it('maps gemini-* pipeline IDs to gemini', async () => {
+      const mod = await loadModule();
+      expect(mod.getProviderIconId('gemini-flash' as any)).toBe('gemini');
+    });
+
+    it('returns base IDs unchanged', async () => {
+      const mod = await loadModule();
+      expect(mod.getProviderIconId('claude')).toBe('claude');
+      expect(mod.getProviderIconId('codex')).toBe('codex');
+    });
+
+    it('returns unknown IDs unchanged', async () => {
+      const mod = await loadModule();
+      expect(mod.getProviderIconId('custom-agent' as any)).toBe('custom-agent');
+    });
+  });
 });

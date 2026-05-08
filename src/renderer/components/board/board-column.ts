@@ -1,9 +1,10 @@
-import type { BoardColumn, BoardTask } from '../../../shared/types.js';
-import { renameColumn, deleteColumn, addColumn, getBoard, reorderColumns, getColumnByBehavior } from '../../board-state.js';
+import type { BoardColumn, BoardTask, ProviderId } from '../../../shared/types.js';
+import { renameColumn, deleteColumn, addColumn, getBoard, reorderColumns, getColumnByBehavior, updateColumn } from '../../board-state.js';
 import { createCardElement } from './board-card.js';
 import { showTaskModal } from './board-task-modal.js';
 import { showContextMenu } from './board-context-menu.js';
 import { showConfirmModal } from '../modal.js';
+import { getCachedProviderMetas, getProviderDisplayName } from '../../provider-availability.js';
 
 export function createColumnElement(column: BoardColumn, tasks: BoardTask[], totalCount?: number): HTMLElement {
   const el = document.createElement('div');
@@ -27,6 +28,26 @@ export function createColumnElement(column: BoardColumn, tasks: BoardTask[], tot
     : String(tasks.length);
 
   header.appendChild(titleSpan);
+
+  // Agent provider badge (if column has an assigned agent)
+  if (column.agentProviderId) {
+    const agentBadge = document.createElement('span');
+    agentBadge.className = 'column-agent-badge';
+    agentBadge.textContent = getProviderDisplayName(column.agentProviderId);
+    agentBadge.title = `Auto-spawns ${getProviderDisplayName(column.agentProviderId)} sessions`;
+    header.appendChild(agentBadge);
+  }
+
+  // Reject-route badge (if column routes failures back)
+  if (column.rejectColumnId) {
+    const rejectBadge = document.createElement('span');
+    rejectBadge.className = 'column-reject-badge';
+    rejectBadge.textContent = '\u21A9';
+    const rejectTargetTitle = getBoard()?.columns.find(c => c.id === column.rejectColumnId)?.title;
+    rejectBadge.title = `Rejects route to ${rejectTargetTitle ?? 'another column'}`;
+    header.appendChild(rejectBadge);
+  }
+
   header.appendChild(countSpan);
 
   // Right-click on header → column context menu
@@ -91,10 +112,80 @@ function showColumnContextMenu(x: number, y: number, column: BoardColumn): void 
       if (titleSpan) startInlineRename(titleSpan, column);
     }},
     { label: 'Add Column After', action: () => addColumn('New Column', column.id) },
+    { label: 'Set Agent', action: () => showAgentPicker(x, y, column) },
+    { label: 'Set Next Column', action: () => showNextColumnPicker(x, y, column), disabled: board.columns.length <= 1 },
+    { label: 'Set Reject Column', action: () => showRejectColumnPicker(x, y, column), disabled: board.columns.length <= 1 },
+    { label: 'Set Max Retries', action: () => showMaxRetriesPrompt(column) },
     { label: 'Move Left', action: () => moveColumn(column.id, -1), disabled: isFirst },
     { label: 'Move Right', action: () => moveColumn(column.id, 1), disabled: isLast },
     { label: 'Delete Column', danger: true, action: () => confirmDeleteColumn(column), disabled: !canDelete },
   ]);
+}
+
+function showAgentPicker(x: number, y: number, column: BoardColumn): void {
+  const providers = getCachedProviderMetas();
+  const options = [
+    { label: '(none)', action: () => updateColumn(column.id, { agentProviderId: undefined }) },
+    ...providers.map(p => ({
+      label: p.displayName,
+      action: () => updateColumn(column.id, { agentProviderId: p.id }),
+    })),
+  ];
+  showContextMenu(x, y, options);
+}
+
+function showNextColumnPicker(x: number, y: number, column: BoardColumn): void {
+  const board = getBoard();
+  if (!board) return;
+  const otherColumns = board.columns.filter(c => c.id !== column.id);
+  const options = [
+    { label: '(none — stop here)', action: () => updateColumn(column.id, { nextColumnId: undefined }) },
+    ...otherColumns.map(c => ({
+      label: c.title,
+      action: () => updateColumn(column.id, { nextColumnId: c.id }),
+    })),
+  ];
+  showContextMenu(x, y, options);
+}
+
+function showRejectColumnPicker(x: number, y: number, column: BoardColumn): void {
+  const board = getBoard();
+  if (!board) return;
+  const otherColumns = board.columns.filter(c => c.id !== column.id);
+  const options = [
+    { label: '(none)', action: () => updateColumn(column.id, { rejectColumnId: undefined }) },
+    ...otherColumns.map(c => ({
+      label: c.title,
+      action: () => updateColumn(column.id, { rejectColumnId: c.id }),
+    })),
+  ];
+  showContextMenu(x, y, options);
+}
+
+function showMaxRetriesPrompt(column: BoardColumn): void {
+  import('../modal.js').then(({ showModal, closeModal }) => {
+    const current = String(column.maxRetries ?? 3);
+    showModal(
+      'Max Retries',
+      [
+        {
+          label: 'Max retries before sending to inbox',
+          id: 'maxRetries',
+          type: 'text',
+          placeholder: '3',
+          defaultValue: current,
+        },
+      ],
+      (values) => {
+        const val = parseInt(values.maxRetries, 10);
+        if (!isNaN(val) && val > 0) {
+          updateColumn(column.id, { maxRetries: val });
+        }
+        closeModal();
+      },
+      { confirmLabel: 'Save' },
+    );
+  });
 }
 
 function moveColumn(columnId: string, direction: -1 | 1): void {

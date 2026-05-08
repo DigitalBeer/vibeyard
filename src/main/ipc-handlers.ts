@@ -7,11 +7,13 @@ import { spawnPty, spawnShellPty, writePty, resizePty, killPty, isSilencedExit, 
 import { addMcpServer, removeMcpServer } from './claude-cli';
 import type { McpServerConfig } from './claude-cli';
 import { loadState, saveState, PersistedState } from './store';
-import { startWatching, cleanupSessionStatus } from './hook-status';
+import { startWatching, cleanupSessionStatus, STATUS_DIR } from './hook-status';
 import { startCodexSessionWatcher, registerPendingCodexSession, unregisterCodexSession } from './codex-session-watcher';
+import { verdictScriptPath, SESSION_ID_ENV_VAR } from './hook-commands';
 import { getGitStatus, getGitFiles, getGitDiff, getGitWorktrees, gitStageFile, gitUnstageFile, gitDiscardFile, getGitRemoteUrl, listGitBranches, checkoutGitBranch, createGitBranch } from './git-status';
 import { startGitWatcher, stopGitWatcher, notifyGitChanged } from './git-watcher';
 import { watchFile as watchFileForChanges, unwatchFile as unwatchFileForChanges, setFileWatcherWindow } from './file-watcher';
+import { startBacklogWatcher, stopBacklogWatcher } from './backlog-watcher';
 import { registerMcpHandlers } from './mcp-ipc-handlers';
 import { checkForUpdates, quitAndInstall } from './auto-updater';
 import { createAppMenu } from './menu';
@@ -64,9 +66,22 @@ function isAllowedReadPath(resolvedPath: string): boolean {
 }
 
 let hookWatcherStarted = false;
+let backlogWatcherStarted = false;
 
 export function resetHookWatcher(): void {
   hookWatcherStarted = false;
+}
+
+export function initBacklogWatcher(): void {
+  if (backlogWatcherStarted) return;
+  const win = BrowserWindow.getAllWindows()[0];
+  if (!win) return;
+  startBacklogWatcher(win);
+  backlogWatcherStarted = true;
+  win.on('closed', () => {
+    stopBacklogWatcher();
+    backlogWatcherStarted = false;
+  });
 }
 
 export function registerIpcHandlers(): void {
@@ -626,6 +641,12 @@ export function registerIpcHandlers(): void {
       return { success: false, error: String(err) };
     }
   });
+
+  ipcMain.handle('board:getVerdictConfig', () => ({
+    scriptPath: verdictScriptPath(),
+    statusDir: STATUS_DIR,
+    sessionIdVar: SESSION_ID_ENV_VAR,
+  }));
 
   registerMcpHandlers();
 }

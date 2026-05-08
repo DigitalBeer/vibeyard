@@ -1,9 +1,9 @@
-import type { BoardTask } from '../../../shared/types.js';
+import type { BoardTask, BoardColumn } from '../../../shared/types.js';
 import { appState } from '../../state.js';
-import { getColumnByBehavior, updateTask, moveTask, deleteTask, getTagColor } from '../../board-state.js';
+import { getColumnByBehavior, updateTask, moveTask, deleteTask, getTagColor, getBoard } from '../../board-state.js';
 import { getStatus } from '../../session-activity.js';
 import { showTaskModal } from './board-task-modal.js';
-import { showContextMenu } from './board-context-menu.js';
+import { showContextMenu, type MenuOption } from './board-context-menu.js';
 import { showConfirmModal } from '../modal.js';
 import { setPendingPrompt } from '../terminal-pane.js';
 
@@ -31,6 +31,15 @@ export function createCardElement(task: BoardTask): HTMLElement {
     e.stopPropagation();
     runTask(task);
   });
+
+  // Retry badge
+  if ((task.retryCount ?? 0) > 0) {
+    const retryBadge = document.createElement('span');
+    retryBadge.className = 'board-card-retry-badge';
+    const maxRetries = 3; // display default when unknown; actual max comes from column config
+    retryBadge.textContent = `\u21A9 ${task.retryCount}/${maxRetries}`;
+    topRow.appendChild(retryBadge);
+  }
 
   topRow.appendChild(titleEl);
   topRow.appendChild(runBtn);
@@ -93,10 +102,20 @@ export function createCardElement(task: BoardTask): HTMLElement {
   el.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     e.stopPropagation();
-    showContextMenu(e.clientX, e.clientY, [
+    const menuItems: MenuOption[] = [
       { label: 'Edit', action: () => showTaskModal('edit', task) },
-      { label: 'Delete', danger: true, action: () => confirmDeleteTask(task) },
-    ]);
+    ];
+    // Add Reject option if there are other columns to send to
+    const board = getBoard();
+    const otherColumns = board?.columns.filter(c => c.id !== task.columnId) ?? [];
+    if (otherColumns.length > 0) {
+      menuItems.push({
+        label: 'Reject \u2192',
+        action: () => showManualRejectDialog(task, otherColumns),
+      });
+    }
+    menuItems.push({ label: 'Delete', danger: true, action: () => confirmDeleteTask(task) });
+    showContextMenu(e.clientX, e.clientY, menuItems);
   });
 
   return el;
@@ -178,4 +197,41 @@ function truncate(str: string, len: number): string {
   if (!str) return '';
   const firstLine = str.split('\n')[0];
   return firstLine.length > len ? firstLine.slice(0, len) + '...' : firstLine;
+}
+
+function showManualRejectDialog(task: BoardTask, otherColumns: BoardColumn[]): void {
+  import('../modal.js').then(({ showModal, closeModal }) => {
+    showModal(
+      'Reject Task',
+      [
+        {
+          label: 'Target column',
+          id: 'targetColumn',
+          type: 'select',
+          options: otherColumns.map(c => ({ value: c.id, label: c.title })),
+        },
+        {
+          label: 'Reason (optional)',
+          id: 'reason',
+          type: 'text',
+          placeholder: 'Why is this being rejected?',
+        },
+      ],
+      (values) => {
+        const targetColumnId = values.targetColumn;
+        const reason = values.reason?.trim() ?? '';
+        if (targetColumnId) {
+          const newRetry = (task.retryCount ?? 0) + 1;
+          updateTask(task.id, {
+            sessionId: undefined,
+            retryCount: newRetry,
+            rejectionReason: reason,
+          });
+          moveTask(task.id, targetColumnId, 0, undefined, false);
+        }
+        closeModal();
+      },
+      { confirmLabel: 'Reject' },
+    );
+  });
 }

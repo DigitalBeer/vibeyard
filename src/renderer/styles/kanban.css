@@ -63,6 +63,22 @@
   color: var(--accent);
 }
 
+.board-setup-pipeline {
+  padding: 4px 12px;
+  border-radius: 4px;
+  border: 1px solid var(--accent);
+  background: transparent;
+  color: var(--accent);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+  margin-right: 8px;
+}
+.board-setup-pipeline:hover {
+  background: var(--accent);
+  color: white;
+}
+
 /* Columns */
 .board-columns {
   display: flex;
@@ -122,6 +138,18 @@
   font-size: 11px;
   font-weight: 500;
   color: var(--text-secondary);
+}
+
+.column-agent-badge {
+  background: var(--accent, #6366f1);
+  color: white;
+  padding: 1px 6px;
+  border-radius: 10px;
+  font-size: 10px;
+  font-weight: 500;
+  margin-left: 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
 }
 
 .board-column-cards {
@@ -571,4 +599,32 @@
   border-radius: 6px;
   cursor: pointer;
   font-size: 13px;
+}
+
+/* Backlog import toast */
+.backlog-toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--bg-secondary, #1e1e1e);
+  border: 1px solid var(--border, #333);
+  color: var(--text-primary, #fff);
+  font-size: 13px;
+  padding: 8px 18px;
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  z-index: 9999;
+  pointer-events: none;
+  animation: backlog-toast-in 0.2s ease, backlog-toast-out 0.3s ease 3.2s forwards;
+}
+
+@keyframes backlog-toast-in {
+  from { opacity: 0; transform: translateX(-50%) translateY(8px); }
+  to   { opacity: 1; transform: translateX(-50%) translateY(0); }
+}
+
+@keyframes backlog-toast-out {
+  from { opacity: 1; }
+  to   { opacity: 0; }
 }

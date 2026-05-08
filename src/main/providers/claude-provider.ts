@@ -3,7 +3,7 @@ import * as path from 'path';
 import * as os from 'os';
 import type { BrowserWindow } from 'electron';
 import type { CliProvider, TranscriptDescriptor } from './provider';
-import type { CliProviderMeta, ProviderConfig, SettingsValidationResult } from '../../shared/types';
+import type { CliProviderMeta, ProviderConfig, SettingsValidationResult, ProviderId } from '../../shared/types';
 import { getFullPath } from '../pty-manager';
 import { installStatusLineScript, cleanupAll as cleanupHookStatus } from '../hook-status';
 import { startConfigWatcher as startConfigWatch, stopConfigWatcher as stopConfigWatch } from '../config-watcher';
@@ -12,13 +12,16 @@ import { guardedInstall, validateSettings, reinstallSettings } from '../settings
 import { resolveBinary, validateBinaryExists } from './resolve-binary';
 import { MAX_INDEX_CHARS_PER_SESSION, TRANSCRIPT_TEXT_SEPARATOR, UUID_RE } from './transcript-utils';
 
+/** Toggle this to 'cc-claude' (or your wrapper name) to use a wrapper binary instead of the stock 'claude' CLI. */
+const CLAUDE_BINARY_NAME = 'sb-coder';
+
 const binaryCache = { path: null as string | null };
 
 export class ClaudeProvider implements CliProvider {
   readonly meta: CliProviderMeta = {
     id: 'claude',
     displayName: 'Claude Code',
-    binaryName: 'claude',
+    binaryName: CLAUDE_BINARY_NAME,
     capabilities: {
       sessionResume: true,
       costTracking: true,
@@ -34,11 +37,11 @@ export class ClaudeProvider implements CliProvider {
   };
 
   resolveBinaryPath(): string {
-    return resolveBinary('claude', binaryCache);
+    return resolveBinary(CLAUDE_BINARY_NAME, binaryCache);
   }
 
   validatePrerequisites(): boolean {
-    return validateBinaryExists('claude');
+    return validateBinaryExists(CLAUDE_BINARY_NAME);
   }
 
   buildEnv(sessionId: string, baseEnv: Record<string, string>): Record<string, string> {
@@ -187,6 +190,35 @@ export class ClaudeProvider implements CliProvider {
     }
     return null;
   }
+}
+
+/**
+ * Factory for Claude-Code-compatible agent variants.
+ * Each variant reuses all ClaudeProvider logic but targets a different wrapper binary.
+ * This avoids code duplication while keeping the stock `claude` provider untouched.
+ */
+export function createClaudeVariant(
+  id: ProviderId,
+  displayName: string,
+  binaryName: string,
+): CliProvider {
+  const base = new ClaudeProvider();
+  const variantCache = { path: null as string | null };
+
+  return new Proxy(base, {
+    get(target, prop) {
+      if (prop === 'meta') {
+        return { ...target.meta, id, displayName, binaryName };
+      }
+      if (prop === 'resolveBinaryPath') {
+        return () => resolveBinary(binaryName, variantCache);
+      }
+      if (prop === 'validatePrerequisites') {
+        return () => validateBinaryExists(binaryName);
+      }
+      return (target as unknown as Record<string | symbol, unknown>)[prop];
+    },
+  }) as CliProvider;
 }
 
 /** @internal Test-only: reset cached binary path */

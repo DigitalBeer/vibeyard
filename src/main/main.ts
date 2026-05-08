@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, powerMonitor, shell } from 'electron';
 import * as path from 'path';
-import { registerIpcHandlers, resetHookWatcher } from './ipc-handlers';
+import { registerIpcHandlers, resetHookWatcher, initBacklogWatcher } from './ipc-handlers';
 import { killAllPtys } from './pty-manager';
 import { flushState, loadState } from './store';
 import { createAppMenu } from './menu';
@@ -81,6 +81,8 @@ app.whenReady().then(async () => {
   const providers = getAllProviders();
   const missing = providers.filter(p => !p.validatePrerequisites());
   for (const p of missing) {
+    // Suppress warnings for agent variants that share the base Claude binary
+    if (p.meta.id.startsWith('claude-')) continue;
     console.warn(`Provider "${p.meta.displayName}" not available`);
   }
   if (missing.length === providers.length) {
@@ -98,6 +100,7 @@ app.whenReady().then(async () => {
   const state = loadState();
   createAppMenu(state.preferences?.debugMode ?? false);
   createWindow();
+  initBacklogWatcher();
 
   // Warn if Python is missing on Windows (hooks depend on it)
   const pythonWarning = checkPythonAvailable();
